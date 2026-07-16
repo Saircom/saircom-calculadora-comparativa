@@ -1811,23 +1811,36 @@ function dibujarGraficos() {
 }
 
 
+function rutaPublica(archivo) {
+  return `${import.meta.env.BASE_URL}${String(archivo).replace(/^\/+/, "")}`;
+}
+
 function cargarImagenComoDataURL(url) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
 
     img.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = img.naturalWidth;
-      canvas.height = img.naturalHeight;
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
 
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, 0, 0);
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
 
-      resolve(canvas.toDataURL("image/png"));
+        resolve(canvas.toDataURL("image/png"));
+      } catch (error) {
+        console.warn("No se pudo convertir la imagen para el PDF:", url, error);
+        resolve(null);
+      }
     };
 
-    img.onerror = reject;
+    img.onerror = () => {
+      console.warn("No se pudo cargar la imagen para el PDF:", url);
+      resolve(null);
+    };
+
     img.src = url;
   });
 }
@@ -1838,7 +1851,9 @@ async function generarPDF() {
   await new Promise((resolve) => setTimeout(resolve, 300));
 
   const doc = new jsPDF("p", "mm", "a4");
-  const logoSaircom = await cargarImagenComoDataURL("/logo_saircom.png");
+  const logoSaircom = await cargarImagenComoDataURL(
+    rutaPublica("logo_saircom.png")
+  );
 
   const p = estado.proyecto;
   const cliente = totalesCliente();
@@ -1855,7 +1870,14 @@ async function generarPDF() {
     doc.rect(0, 0, anchoPagina, 20, "F");
 
     if (logoSaircom) {
-      doc.addImage(logoSaircom, "PNG", margen, 4.5, 38, 11);
+      if (logoSaircom) {
+        doc.addImage(logoSaircom, "PNG", margen, 4.5, 38, 11);
+      } else {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(12);
+        doc.setTextColor(255, 255, 255);
+        doc.text("SAIRCOM", margen, 12);
+      }
     } else {
       doc.setTextColor(255, 255, 255);
       doc.setFontSize(11);
