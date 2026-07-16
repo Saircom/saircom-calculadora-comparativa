@@ -884,7 +884,7 @@ function renderHorario() {
           : ""
       }
 
-      <div class="table-wrap">
+      <div class="table-scroll">
         <table>
           <thead>
             <tr>
@@ -2676,6 +2676,15 @@ function render() {
       ${renderDiagnosticoVsd()}
       ${renderGraficos()}
     </main>
+    
+    <div class="mobile-bottom-bar">
+      <button onclick="window.appActions.guardarProyectoLocal()">
+        Guardar
+      </button>
+      <button onclick="window.appActions.generarPDF()">
+        PDF
+      </button>
+    </div>
   `;
   setTimeout(dibujarGraficos, 0);
 }
