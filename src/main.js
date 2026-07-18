@@ -58,10 +58,62 @@ function numero(valor, decimales = 2) {
   });
 }
 
-function sumaParticipacion(lista) {
-  return lista
-    .filter((item) => !item.reserva)
-    .reduce((acc, item) => acc + Number(item.participacion || 0), 0);
+function capacidadTotalClienteActiva() {
+  return estado.compresoresCliente
+    .filter((compresor) => !compresor.reserva)
+    .reduce((total, compresor) => {
+      return total + Math.max(Number(compresor.caudalCfm || 0), 0);
+    }, 0);
+}
+
+function capacidadTotalPropuestaActiva() {
+  return estado.compresoresPropuestos
+    .filter((propuesto) => !propuesto.reserva)
+    .reduce((total, propuesto) => {
+      const equipo = getEquipoCatalogo(propuesto.idCatalogo);
+      return total + Math.max(Number(equipo?.capacidad_cfm || 0), 0);
+    }, 0);
+}
+
+function participacionClienteCalculada(compresor) {
+  if (!compresor || compresor.reserva) return 0;
+
+  const capacidadEquipo = Math.max(Number(compresor.caudalCfm || 0), 0);
+  const capacidadTotal = capacidadTotalClienteActiva();
+
+  if (capacidadEquipo <= 0 || capacidadTotal <= 0) return 0;
+
+  return (capacidadEquipo / capacidadTotal) * 100;
+}
+
+function participacionPropuestaCalculada(propuesto) {
+  if (!propuesto || propuesto.reserva) return 0;
+
+  const equipo = getEquipoCatalogo(propuesto.idCatalogo);
+  const capacidadEquipo = Math.max(Number(equipo?.capacidad_cfm || 0), 0);
+  const capacidadTotal = capacidadTotalPropuestaActiva();
+
+  if (capacidadEquipo <= 0 || capacidadTotal <= 0) return 0;
+
+  return (capacidadEquipo / capacidadTotal) * 100;
+}
+
+function cargaRelativaProporcional(
+  demandaFactor,
+  capacidadEquipo,
+  capacidadTotal
+) {
+  const demanda = clamp(Number(demandaFactor || 0), 0, 1);
+  const capacidad = Math.max(Number(capacidadEquipo || 0), 0);
+  const total = Math.max(Number(capacidadTotal || 0), 0);
+
+  if (demanda <= 0 || capacidad <= 0 || total <= 0) return 0;
+
+  const participacion = capacidad / total;
+  const caudalDemandadoTotal = total * demanda;
+  const caudalAsignadoEquipo = caudalDemandadoTotal * participacion;
+
+  return clamp(caudalAsignadoEquipo / capacidad, 0, 1);
 }
 
 function getEquipoCatalogo(id) {
@@ -410,8 +462,14 @@ function horasAnualesBloque(bloque) {
 function potenciaClienteBloque(compresor, demandaFactor) {
   if (compresor.reserva) return 0;
 
-  const participacion = Number(compresor.participacion || 0) / 100;
-  const cargaRelativa = clamp(demandaFactor * participacion, 0, 1);
+  const capacidadEquipo = Number(compresor.caudalCfm || 0);
+  const capacidadTotal = capacidadTotalClienteActiva();
+
+  const cargaRelativa = cargaRelativaProporcional(
+    demandaFactor,
+    capacidadEquipo,
+    capacidadTotal
+  );
 
   if (cargaRelativa <= 0) return 0;
 
@@ -421,25 +479,25 @@ function potenciaClienteBloque(compresor, demandaFactor) {
 
   switch (compresor.tipoControl) {
     case "carga_vacio": {
-      // Aproximación: en vacío consume aprox. 35% de plena carga
+      // Aproximación: en vacío consume aprox. 35% de plena carga.
+      // La carga relativa representa el ciclo de trabajo promedio.
       const kwVacio = kwFull * 0.35;
       return kwVacio + (kwFull - kwVacio) * cargaRelativa;
     }
 
     case "modulacion": {
-      // La modulación suele ahorrar poco frente a carga/vacío
+      // La modulación suele ahorrar poco frente a carga/vacío.
       const kwMinimo = kwFull * 0.7;
       return kwMinimo + (kwFull - kwMinimo) * cargaRelativa;
     }
 
     case "vsd": {
-      // Aproximación simple para equipo VSD del cliente
+      // Aproximación simple para equipo VSD del cliente.
       return kwFull * cargaRelativa;
     }
 
     case "desconocido":
     default: {
-      // Cálculo promedio simple, como definimos
       return kwFull * cargaRelativa;
     }
   }
@@ -495,8 +553,14 @@ function potenciaPropuestaBloque(propuesto, demandaFactor) {
   const equipo = getEquipoCatalogo(propuesto.idCatalogo);
   if (!equipo) return 0;
 
-  const participacion = Number(propuesto.participacion || 0) / 100;
-  const cargaRelativa = clamp(demandaFactor * participacion, 0, 1);
+  const capacidadEquipo = Number(equipo.capacidad_cfm || 0);
+  const capacidadTotal = capacidadTotalPropuestaActiva();
+
+  const cargaRelativa = cargaRelativaProporcional(
+    demandaFactor,
+    capacidadEquipo,
+    capacidadTotal
+  );
 
   if (cargaRelativa <= 0) return 0;
 
@@ -609,10 +673,17 @@ function calcularDetalleVsdPorHorario() {
 
     for (const bloque of estado.horario) {
       const demandaFactor = Number(bloque.demandaPct || 0) / 100;
-      const participacion = Number(propuesto.participacion || 0) / 100;
-      const cargaRelativa = clamp(demandaFactor * participacion, 0, 1);
+      const capacidadEquipo = Number(equipo.capacidad_cfm || 0);
+      const capacidadTotal = capacidadTotalPropuestaActiva();
+      const participacionPct = participacionPropuestaCalculada(propuesto);
 
-      const demandaCfm = Number(equipo.capacidad_cfm || 0) * cargaRelativa;
+      const cargaRelativa = cargaRelativaProporcional(
+        demandaFactor,
+        capacidadEquipo,
+        capacidadTotal
+      );
+
+      const demandaCfm = capacidadEquipo * cargaRelativa;
       const kwInterpolado = potenciaVsdInterpolada(equipo, cargaRelativa);
 
       filas.push({
@@ -620,7 +691,7 @@ function calcularDetalleVsdPorHorario() {
         presion: equipo.presion_psig,
         bloque: bloque.descripcion,
         demandaPct: Number(bloque.demandaPct || 0),
-        participacionPct: Number(propuesto.participacion || 0),
+        participacionPct,
         cargaRelativaPct: cargaRelativa * 100,
         demandaCfm,
         kwInterpolado,
@@ -649,7 +720,6 @@ function agregarCompresorCliente() {
     tipoControl: "desconocido",
     eficienciaMotor: 0.9,
     inputPowerKwMedido: "",
-    participacion: estado.compresoresCliente.length === 0 ? 100 : 0,
     reserva: false,
   };
 
@@ -667,7 +737,6 @@ function agregarCompresorPropuesto() {
     filtroPresion: "",
     idCatalogo: "",
 
-    participacion: estado.compresoresPropuestos.length === 0 ? 100 : 0,
     reserva: false,
   };
 
@@ -695,7 +764,6 @@ function actualizarCliente(id, campo, valor) {
 
   if (campo === "reserva") {
     c.reserva = valor;
-    if (valor) c.participacion = 0;
   } else {
     c[campo] = valor;
   }
@@ -709,7 +777,6 @@ function actualizarPropuesto(id, campo, valor) {
 
   if (campo === "reserva") {
     p.reserva = valor;
-    if (valor) p.participacion = 0;
   } else {
     p[campo] = valor;
   }
@@ -935,8 +1002,7 @@ function renderHorario() {
 }
 
 function renderCompresoresCliente() {
-  const suma = sumaParticipacion(estado.compresoresCliente);
-  const clase = Math.abs(suma - 100) < 0.01 ? "ok" : "error";
+  const capacidadActiva = capacidadTotalClienteActiva();
 
   return `
     <section class="card">
@@ -946,9 +1012,9 @@ function renderCompresoresCliente() {
       </div>
 
       <p class="info">
-        Participación activa cliente:
-        <strong class="${clase}">${numero(suma, 1)}%</strong>
-        ${Math.abs(suma - 100) < 0.01 ? "" : "Debe sumar 100%."}
+        La participación se calcula automáticamente según el caudal nominal de cada
+        equipo activo. Capacidad activa total:
+        <strong>${numero(capacidadActiva, 1)} cfm</strong>.
       </p>
 
       ${
@@ -1026,8 +1092,12 @@ function renderCompresoresCliente() {
                 </label>
 
                 <label>
-                  Participación %
-                  <input type="number" value="${c.participacion}" ${c.reserva ? "disabled" : ""} onchange="window.appActions.updateCliente('${c.id}', 'participacion', Number(this.value))" />
+                  Participación calculada
+                  <input
+                    type="text"
+                    value="${numero(participacionClienteCalculada(c), 1)}%"
+                    readonly
+                  />
                 </label>
 
                 <label class="check">
@@ -1048,8 +1118,7 @@ function renderCompresoresCliente() {
 }
 
 function renderCompresoresPropuestos() {
-  const suma = sumaParticipacion(estado.compresoresPropuestos);
-  const clase = Math.abs(suma - 100) < 0.01 ? "ok" : "error";
+  const capacidadActiva = capacidadTotalPropuestaActiva();
 
   return `
     <section class="card">
@@ -1061,9 +1130,9 @@ function renderCompresoresPropuestos() {
       <p class="info">
         Catálogo cargado:
         <strong>${catalogoEquipos.length}</strong> equipos.
-        Participación activa propuesta:
-        <strong class="${clase}">${numero(suma, 1)}%</strong>
-        ${Math.abs(suma - 100) < 0.01 ? "" : "Debe sumar 100%."}
+        La participación se calcula automáticamente según el caudal nominal de cada
+        equipo activo. Capacidad activa total:
+        <strong>${numero(capacidadActiva, 1)} cfm</strong>.
       </p>
 
       ${
@@ -1202,8 +1271,12 @@ function renderCompresoresPropuestos() {
 
               <div class="grid">
                 <label>
-                  Participación %
-                  <input type="number" value="${p.participacion}" ${p.reserva ? "disabled" : ""} onchange="window.appActions.updatePropuesto('${p.id}', 'participacion', Number(this.value))" />
+                  Participación calculada
+                  <input
+                    type="text"
+                    value="${numero(participacionPropuestaCalculada(p), 1)}%"
+                    readonly
+                  />
                 </label>
 
                 <label class="check">
@@ -1230,20 +1303,20 @@ function generarAlertasTecnicas() {
   const cliente = totalesCliente();
   const propuesta = totalesPropuesta();
 
-  const sumaCliente = sumaParticipacion(estado.compresoresCliente);
-  const sumaPropuesta = sumaParticipacion(estado.compresoresPropuestos);
+  const activosCliente = estado.compresoresCliente.filter((c) => !c.reserva);
+  const activosPropuesta = estado.compresoresPropuestos.filter((p) => !p.reserva);
 
-  if (Math.abs(sumaCliente - 100) > 0.01) {
+  if (activosCliente.length > 0 && capacidadTotalClienteActiva() <= 0) {
     alertas.push({
       tipo: "error",
-      texto: `La participación activa de los compresores del cliente suma ${numero(sumaCliente, 1)}%. Debe sumar 100%.`,
+      texto: "Los compresores activos del cliente no tienen un caudal válido para calcular su participación.",
     });
   }
 
-  if (Math.abs(sumaPropuesta - 100) > 0.01) {
+  if (activosPropuesta.length > 0 && capacidadTotalPropuestaActiva() <= 0) {
     alertas.push({
       tipo: "error",
-      texto: `La participación activa de los compresores propuestos suma ${numero(sumaPropuesta, 1)}%. Debe sumar 100%.`,
+      texto: "Los compresores propuestos activos no tienen equipos válidos seleccionados para calcular su participación.",
     });
   }
 
@@ -1540,9 +1613,10 @@ function renderResumenEnergetico() {
       </div>
 
       <p class="note">
-        Este cálculo usa participación manual por equipo y demanda por bloque horario.
-        En velocidad fija se considera consumo en vacío cuando existe dato de zero flow.
-        En VSD se usará interpolación cuando el catálogo tenga más puntos de curva.
+        La participación se calcula automáticamente según la capacidad nominal de cada
+        equipo activo. La demanda del bloque se distribuye proporcionalmente entre dichos
+        equipos. En velocidad fija se considera consumo en vacío cuando existe dato de
+        zero flow. En VSD se usa interpolación cuando el catálogo tiene varios puntos de curva.
       </p>
     </section>
   `;
@@ -2057,7 +2131,7 @@ async function generarPDF() {
       `${numero(c.caudalCfm, 1)} cfm`,
       `${numero(c.presion, 1)} ${c.unidadPresion}`,
       c.tipoControl,
-      `${numero(c.participacion, 1)}%`,
+      `${numero(participacionClienteCalculada(c), 1)}%`,
       c.reserva ? "Sí" : "No",
     ]),
     styles: { fontSize: 8, cellPadding: 2.5 },
@@ -2081,7 +2155,7 @@ async function generarPDF() {
         eq ? `${numero(eq.presion_psig, 1)} psi` : "-",
         eq ? eq.tipo_control : "-",
         eq ? `${numero(eq.input_power_kw, 2)} kW` : "-",
-        `${numero(p.participacion, 1)}%`,
+        `${numero(participacionPropuestaCalculada(p), 1)}%`,
         p.reserva ? "Sí" : "No",
       ];
     }),
@@ -2528,7 +2602,6 @@ function normalizarEstadoImportado(data) {
     tipoControl: c.tipoControl || "desconocido",
     eficienciaMotor: Number(c.eficienciaMotor || 0.9),
     inputPowerKwMedido: c.inputPowerKwMedido ?? "",
-    participacion: Number(c.participacion || 0),
     reserva: Boolean(c.reserva),
   }));
 
@@ -2544,7 +2617,6 @@ function normalizarEstadoImportado(data) {
       filtroPresion: p.filtroPresion ?? filtros.filtroPresion,
 
       idCatalogo: p.idCatalogo || "",
-      participacion: Number(p.participacion || 0),
       reserva: Boolean(p.reserva),
     };
   });
@@ -2635,7 +2707,7 @@ function render() {
     <header class="hero">
       <div>
         <h1>Calculadora Energetica SAIRCOM</h1>
-        <p>Etapa 1: comparación eléctrica estacionaria con participación manual.</p>
+        <p>Etapa 1: comparación eléctrica estacionaria con participación calculada automáticamente.</p>
       </div>
     </header>
 
