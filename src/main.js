@@ -870,7 +870,7 @@ function renderHorario() {
   return `
     <section class="card">
       <div class="section-header">
-        <h2>2. Horario único de operación</h2>
+        <h2>2. Horario de operación o trabajo</h2>
         <button onclick="window.appActions.addHorario()">+ Agregar horario</button>
       </div>
 
@@ -941,7 +941,7 @@ function renderCompresoresCliente() {
   return `
     <section class="card">
       <div class="section-header">
-        <h2>2. Compresores actuales del cliente</h2>
+        <h2>3. Compresores actuales del cliente</h2>
         <button onclick="window.appActions.addCliente()">+ Agregar cliente</button>
       </div>
 
@@ -1054,7 +1054,7 @@ function renderCompresoresPropuestos() {
   return `
     <section class="card">
       <div class="section-header">
-        <h2>3. Compresores propuestos</h2>
+        <h2>4. Compresores propuestos</h2>
         <button onclick="window.appActions.addPropuesto()">+ Agregar propuesto</button>
       </div>
 
@@ -1343,7 +1343,7 @@ function renderAlertasTecnicas() {
   if (alertas.length === 0) {
     return `
       <section class="card">
-        <h2>4. Alertas técnicas</h2>
+        <h2>5. Alertas técnicas</h2>
         <p class="alert ok-alert">No se detectaron observaciones técnicas críticas.</p>
       </section>
     `;
@@ -1351,7 +1351,7 @@ function renderAlertasTecnicas() {
 
   return `
     <section class="card">
-      <h2>4. Alertas técnicas</h2>
+      <h2>5. Alertas técnicas</h2>
 
       <div class="alerts">
         ${alertas
@@ -1383,7 +1383,7 @@ function renderResumen() {
 
   return `
     <section class="card">
-      <h2>4. Resumen técnico preliminar</h2>
+      <h2>6. Resumen técnico preliminar</h2>
 
       <div class="summary-grid">
         <div class="kpi">
@@ -1450,7 +1450,7 @@ function renderResumenEnergetico() {
 
   return `
     <section class="card">
-      <h2>5. Resumen energético anual</h2>
+      <h2>7. Resumen energético anual</h2>
 
       <div class="summary-grid">
         <div class="kpi">
@@ -1557,7 +1557,7 @@ function renderDiagnosticoVsd() {
 
   return `
     <section class="card">
-      <h2>6. Validación de cálculo VSD</h2>
+      <h2>7.1. Validación de cálculo VSD</h2>
 
       <p class="info">
         Esta tabla permite verificar que los compresores VSD estén calculando su consumo mediante la curva cargada desde CAGI.
@@ -1609,7 +1609,7 @@ function renderGraficos() {
   return `
     <section class="card">
       <div class="section-header">
-        <h2>7. Gráficos comparativos</h2>
+        <h2>8. Gráficos comparativos</h2>
         <button onclick="window.appActions.generarPDF()">Descargar PDF</button>
       </div>
 
